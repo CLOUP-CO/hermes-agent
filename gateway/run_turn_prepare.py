@@ -972,10 +972,10 @@ class GatewayTurnPrepareMixin:
             # A refused local turn answers with its refusal (session_context_refs.turn_references).
             return getattr(event, "_gateway_turn_refusal", None), _session_env_tokens
 
+        title_user_message = title_user_text(event, message_text, text=human_text)
         message_text, persist_user_message, persist_user_timestamp = (
             self._hmwa_apply_message_timestamp(event, message_text)
         )
-        title_user_message = title_user_text(event, message_text, text=human_text)
 
         # Stage the notes (one-shot; consumed in run_sync) AFTER the early-out so an aborted turn
         # cannot leak them into the next turn.

@@ -19,15 +19,23 @@ CHANNEL_CONTEXT_SEPARATOR = "\n\n[New message]\n"
 
 
 def title_user_text(event: Optional[MessageEvent], prepared_text: Optional[str], text: Optional[str] = None) -> Optional[str]:
-    """Title input: the human's text (``text`` if the event's was rewritten), else this turn's content minus history backfill; None (history fallback) when neither."""
+    """Title input: the human's text (``text`` if the event's was rewritten), else this turn's content minus history backfill, the Discord routing note and the shared-session sender label; ``""`` (no title) when nothing human is left, None (history fallback) with no turn text."""
     if event is None:
         return None
     human = getattr(event, "text", None) if text is None else text
     if human:
         return human
-    if (channel_context := getattr(event, "channel_context", None)) and prepared_text:
-        return prepared_text.replace(f"{channel_context}{CHANNEL_CONTEXT_SEPARATOR}", "", 1)
-    return None
+    if not prepared_text:
+        return None
+    from gateway.run_inbound import strip_discord_triggering_note
+    from gateway.session import label_shared_sender
+    if channel_context := getattr(event, "channel_context", None):
+        prepared_text = prepared_text.replace(f"{channel_context}{CHANNEL_CONTEXT_SEPARATOR}", "", 1)
+    prepared_text = strip_discord_triggering_note(event, prepared_text)
+    source = getattr(event, "source", None)
+    # Default session flags: a label only a non-default config added stays in the title text.
+    label = label_shared_sender(source, "") if source else ""
+    return prepared_text.removeprefix(label.rstrip()).strip()
 
 
 def rehome_inbound_media(event: MessageEvent) -> None:

@@ -24,8 +24,11 @@ class _TurnObserved(BaseException):
     """Stop after the real prologue, before any main-model network request."""
 
 
-async def _title_inputs(home, monkeypatch, *, text, channel_context, source=None, media=None):
-    monkeypatch.setattr("gateway.run._load_gateway_config", dict)
+async def _title_inputs(home, monkeypatch, *, text, channel_context, source=None, media=None, timestamps=False):
+    monkeypatch.setattr("gateway.run._load_gateway_config",
+                        lambda: {"gateway": {"message_timestamps": {"enabled": timestamps}}})
+    # The Discord routing note is only prepended when the agent will have Discord tools.
+    monkeypatch.setattr("gateway.session._discord_tools_loaded", lambda: True)
     monkeypatch.setattr("hermes_cli.config.load_config_readonly", dict)
     source = source or SessionSource(platform=Platform.DISCORD, chat_id="channel", user_id="user")
     kwargs = {}
@@ -33,7 +36,7 @@ async def _title_inputs(home, monkeypatch, *, text, channel_context, source=None
         name, mime = media
         (home / name).write_bytes(b"x")
         kwargs = dict(media_urls=[str(home / name)], media_types=[mime])
-    event = MessageEvent(text=text, source=source, channel_context=channel_context, **kwargs)
+    event = MessageEvent(text=text, source=source, channel_context=channel_context, message_id="1234567890", **kwargs)
     entry = SessionEntry(session_id="title-test", session_key="discord:title-test",
                          created_at=datetime(2026, 1, 1), updated_at=datetime(2026, 1, 1))
     runner = GatewayRunner.__new__(GatewayRunner)
@@ -116,7 +119,11 @@ CASES = {
     "voice_only": lambda: dict(text="", media=("note.ogg", "audio/ogg")),
     "bare_mention_shared_thread": lambda: dict(text="", source=_shared_thread()),
     "backfill_and_nothing_else": lambda: dict(text=""),
+    "bare_mention_with_timestamps": lambda: dict(text="", timestamps=True),
+    "text_with_timestamps": lambda: dict(text="Why does my connection pool exhaust?", timestamps=True),
 }
+
+NO_TITLE_CASES = ("bare_mention_shared_thread", "backfill_and_nothing_else", "bare_mention_with_timestamps")
 
 
 @pytest.mark.asyncio
@@ -129,3 +136,11 @@ async def test_backfill_never_reaches_the_title_input(tmp_path, monkeypatch, cas
     assert with_backfill == plain
     assert all("invoice" not in text for text in with_backfill)
 
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", NO_TITLE_CASES)
+async def test_bare_mention_has_no_title_input(tmp_path, monkeypatch, case):
+    """Routing notes, sender labels and timestamps are not what the user said: nothing to title from."""
+    inputs = await _title_inputs(tmp_path, monkeypatch, channel_context=BACKFILL, **CASES[case]())
+    assert [text.strip() for text in inputs] == []
