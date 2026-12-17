@@ -10,12 +10,34 @@ from pathlib import Path
 from typing import Any, Optional
 
 from gateway.platforms.event import MessageEvent
+from gateway.session import label_shared_sender
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
 
 # Joins history backfill to the trigger message; ``title_user_text`` strips it back out.
 CHANNEL_CONTEXT_SEPARATOR = "\n\n[New message]\n"
+
+
+def discord_triggering_note(message_id: Any) -> str:
+    """Model-facing routing note for a Discord turn (rides the API-bound user message only)."""
+    return (
+        f"[Triggering message id: `{message_id}` — use as `message_id` for reply/react/pin "
+        f"via the discord tools.]"
+    )
+
+
+def strip_discord_triggering_note(event: Any, message_text: Any) -> Any:
+    """Authored text for the durable user row: peel off exactly the note
+    ``_prepend_inbound_reply_context`` added for THIS event, if present. The note is a
+    model instruction, not something the user wrote — persisted as ``content`` it renders
+    verbatim in every transcript surface and pollutes FTS/memory (#71304, #114719). It
+    keeps riding ``message_text`` (and the replay-only ``api_content`` sidecar)."""
+    message_id = getattr(event, "message_id", None)
+    if not message_id or not isinstance(message_text, str):
+        return message_text
+    prefix = f"{discord_triggering_note(message_id)}\n\n"
+    return message_text.removeprefix(prefix)
 
 
 def title_user_text(event: Optional[MessageEvent], prepared_text: Optional[str], text: Optional[str] = None) -> Optional[str]:
@@ -27,8 +49,6 @@ def title_user_text(event: Optional[MessageEvent], prepared_text: Optional[str],
         return human
     if not prepared_text:
         return None
-    from gateway.run_inbound import strip_discord_triggering_note
-    from gateway.session import label_shared_sender
     if channel_context := getattr(event, "channel_context", None):
         prepared_text = prepared_text.replace(f"{channel_context}{CHANNEL_CONTEXT_SEPARATOR}", "", 1)
     prepared_text = strip_discord_triggering_note(event, prepared_text)
@@ -99,7 +119,6 @@ def durable_user_text(event: Any, message_text: Any) -> Any:
     (``strip_discord_triggering_note``) and this event's vision note swapped for
     ``@image:<path>`` refs, the form Desktop and Mobile render as a thumbnail under the typed
     text. Both notes keep riding ``message_text`` and so the replay-only ``api_content`` sidecar."""
-    from gateway.run_inbound import strip_discord_triggering_note
     text = strip_discord_triggering_note(event, message_text)
     vision = getattr(event, "_gateway_vision_note", None)
     if not vision or not isinstance(text, str) or vision[0] not in text:

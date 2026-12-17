@@ -126,7 +126,7 @@ function userTurnAttachmentRefs(text: string) {
   return { refs: refs.length ? refs : undefined, text: files.text }
 }
 
-// Gateway routing note for Discord turns (gateway/run_inbound.py::discord_triggering_note).
+// Gateway routing note for Discord turns (gateway/run_inbound_media.py::discord_triggering_note).
 // Current gateways persist the authored text; this heals rows written before that fix. Only
 // the note is model-facing — the `[Replying to: …]` pointer next to it is kept.
 const DISCORD_TRIGGERING_NOTE_RE =
