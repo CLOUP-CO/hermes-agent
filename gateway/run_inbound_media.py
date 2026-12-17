@@ -53,9 +53,10 @@ def title_user_text(event: Optional[MessageEvent], prepared_text: Optional[str],
         prepared_text = prepared_text.replace(f"{channel_context}{CHANNEL_CONTEXT_SEPARATOR}", "", 1)
     prepared_text = strip_discord_triggering_note(event, prepared_text)
     source = getattr(event, "source", None)
-    # Default session flags: a label only a non-default config added stays in the title text.
-    label = label_shared_sender(source, "") if source else ""
-    return prepared_text.removeprefix(label.rstrip()).strip()
+    # Whatever the config, this label is what the gateway adds to a shared session; the human text is empty here,
+    # so it is the only authored part and sits first, or last behind a vision/voice/reply note.
+    label = label_shared_sender(source, "", group_sessions_per_user=False, thread_sessions_per_user=False).strip() if source else ""
+    return prepared_text.strip().removeprefix(label).removesuffix(label).strip()
 
 
 def rehome_inbound_media(event: MessageEvent) -> None:

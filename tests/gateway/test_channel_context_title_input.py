@@ -24,7 +24,7 @@ class _TurnObserved(BaseException):
     """Stop after the real prologue, before any main-model network request."""
 
 
-async def _title_inputs(home, monkeypatch, *, text, channel_context, source=None, media=None, timestamps=False):
+async def _title_inputs(home, monkeypatch, *, text, channel_context, source=None, media=None, timestamps=False, group_per_user=True):
     monkeypatch.setattr("gateway.run._load_gateway_config",
                         lambda: {"gateway": {"message_timestamps": {"enabled": timestamps}}})
     # The Discord routing note is only prepended when the agent will have Discord tools.
@@ -40,7 +40,7 @@ async def _title_inputs(home, monkeypatch, *, text, channel_context, source=None
     entry = SessionEntry(session_id="title-test", session_key="discord:title-test",
                          created_at=datetime(2026, 1, 1), updated_at=datetime(2026, 1, 1))
     runner = GatewayRunner.__new__(GatewayRunner)
-    runner.config = GatewayConfig()
+    runner.config = GatewayConfig(group_sessions_per_user=group_per_user)
     runner.adapters = {}
     runner._get_proxy_url = lambda: None
     runner.hooks = SimpleNamespace(emit=AsyncMock())
@@ -119,11 +119,14 @@ CASES = {
     "voice_only": lambda: dict(text="", media=("note.ogg", "audio/ogg")),
     "bare_mention_shared_thread": lambda: dict(text="", source=_shared_thread()),
     "backfill_and_nothing_else": lambda: dict(text=""),
+    "bare_mention_group_shared_channel": lambda: dict(
+        text="", group_per_user=False,
+        source=SessionSource(platform=Platform.DISCORD, chat_id="channel", chat_type="group", user_id="user", user_name="Alice")),
     "bare_mention_with_timestamps": lambda: dict(text="", timestamps=True),
     "text_with_timestamps": lambda: dict(text="Why does my connection pool exhaust?", timestamps=True),
 }
 
-NO_TITLE_CASES = ("bare_mention_shared_thread", "backfill_and_nothing_else", "bare_mention_with_timestamps")
+NO_TITLE_CASES = ("bare_mention_shared_thread", "bare_mention_group_shared_channel", "backfill_and_nothing_else", "bare_mention_with_timestamps")
 
 
 @pytest.mark.asyncio
@@ -135,6 +138,9 @@ async def test_backfill_never_reaches_the_title_input(tmp_path, monkeypatch, cas
     with_backfill = await _title_inputs(tmp_path / "b", monkeypatch, channel_context=BACKFILL, **CASES[case]())
     assert with_backfill == plain
     assert all("invoice" not in text for text in with_backfill)
+    for case_name, content in (("image_only", "bicycle"), ("voice_only", "release notes")):
+        if case == case_name:
+            assert any(content in text for text in with_backfill)
 
 
 
