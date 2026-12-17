@@ -114,7 +114,7 @@ connector MAY attach two optional, additive fields to the inbound `MessageEvent`
   buffered (Model B). REFERENCE ONLY: it never triggers the agent (the trigger
   decision was already made connector-side on the addressed event alone). The
   gateway renders it into `MessageEvent.channel_context` (the same read-only
-  injection path history-backfill uses).
+  injection path history-backfill uses). The block is given to the agent but never feeds the session title.
 - `context_error`: bool, true when the platform is context-capable but the
   fetch/buffer failed and the connector fail-opened to an empty `context`
   (observability marker; surfaced connector-side via the delivery span).

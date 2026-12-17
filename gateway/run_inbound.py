@@ -24,7 +24,7 @@ from gateway.config import Platform
 from gateway.inbound_reply_context import reply_pointer
 from gateway.platforms.base_delivery_ledger import reply_is_private
 from gateway.platforms.event import MessageEvent, MessageType, clean_attachment_filename
-from gateway.run_inbound_media import record_vision_note, rehome_inbound_media
+from gateway.run_inbound_media import CHANNEL_CONTEXT_SEPARATOR, record_vision_note, rehome_inbound_media
 from gateway.run_inbound_reaped import evict_if_reaped, evict_reaped_agent_off_loop, reaped_session_id
 from gateway.run_inbound_hooks import GatewayInboundHooksMixin
 from gateway.run_inbound_moa import GatewayInboundMoaMixin
@@ -1527,7 +1527,7 @@ class GatewayInboundMixin(
             thread_sessions_per_user=getattr(self.config, "thread_sessions_per_user", False))
         # After the sender-prefix so the prefix applies only to the trigger message, not the backfill.
         if getattr(event, "channel_context", None):
-            message_text = f"{event.channel_context}\n\n[New message]\n{message_text}"
+            message_text = f"{event.channel_context}{CHANNEL_CONTEXT_SEPARATOR}{message_text}"
         return message_text
 
     @staticmethod

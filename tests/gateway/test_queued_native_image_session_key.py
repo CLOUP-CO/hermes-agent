@@ -249,3 +249,37 @@ async def test_compression_exhaustion_defers_queued_event_for_fresh_session(
         head = adapter._pending_messages[session_key]
         assert head.text == leftover_steer
         assert runner._session_state(session_key).conversation.queued_events == [pending_event, overflow_event]
+
+
+class CaptureKwargsAgent(CaptureQueuedNativeImageAgent):
+    kwargs_calls = []
+
+    def run_conversation(self, message, conversation_history=None, task_id=None, **kwargs):
+        type(self).kwargs_calls.append(kwargs)
+        return super().run_conversation(message, conversation_history, task_id, **kwargs)
+
+
+@pytest.mark.asyncio
+async def test_queued_textless_followup_title_input_excludes_channel_backfill(monkeypatch, tmp_path):
+    CaptureQueuedNativeImageAgent.calls = []
+    CaptureKwargsAgent.kwargs_calls = []
+    monkeypatch.setitem(sys.modules, "dotenv", types.SimpleNamespace(load_dotenv=lambda *a, **k: None))
+    monkeypatch.setitem(sys.modules, "run_agent", types.SimpleNamespace(AIAgent=CaptureKwargsAgent))
+    gateway_run = importlib.import_module("gateway.run")
+    monkeypatch.setattr(gateway_run, "_hermes_home", tmp_path)
+    monkeypatch.setattr(gateway_run, "_resolve_runtime_agent_kwargs", lambda: {"api_key": "***"})
+
+    adapter = CaptureAdapter()
+    runner = _make_runner(adapter)
+    source = SessionSource(platform=Platform.TELEGRAM, chat_id="-1001", chat_type="group")
+    adapter._pending_messages["agent:main:telegram:group:-1001"] = MessageEvent(
+        text="", source=source, message_id="queued-1", channel_context="OLD-CHATTER-BACKFILL",
+    )
+
+    await runner._run_agent(
+        message="hello", context_prompt="", history=[], source=source,
+        session_id="sess-title-followup", session_key="agent:main:telegram:group:-1001",
+    )
+
+    assert "OLD-CHATTER-BACKFILL" in CaptureQueuedNativeImageAgent.calls[1]
+    assert CaptureKwargsAgent.kwargs_calls[1].get("title_user_message") == ""

@@ -1,4 +1,4 @@
-"""Inbound attachment re-homing for multiplexed gateways and the durable form of an image turn
+"""Inbound attachment re-homing for multiplexed gateways and the durable and title forms of a turn
 (moved out of ``gateway/run_inbound.py``)."""
 
 from __future__ import annotations
@@ -7,12 +7,27 @@ import logging
 import os
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from gateway.platforms.event import MessageEvent
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
+
+# Joins history backfill to the trigger message; ``title_user_text`` strips it back out.
+CHANNEL_CONTEXT_SEPARATOR = "\n\n[New message]\n"
+
+
+def title_user_text(event: Optional[MessageEvent], prepared_text: Optional[str], text: Optional[str] = None) -> Optional[str]:
+    """Title input: the human's text (``text`` if the event's was rewritten), else this turn's content minus history backfill; None (history fallback) when neither."""
+    if event is None:
+        return None
+    human = getattr(event, "text", None) if text is None else text
+    if human:
+        return human
+    if (channel_context := getattr(event, "channel_context", None)) and prepared_text:
+        return prepared_text.replace(f"{channel_context}{CHANNEL_CONTEXT_SEPARATOR}", "", 1)
+    return None
 
 
 def rehome_inbound_media(event: MessageEvent) -> None:
