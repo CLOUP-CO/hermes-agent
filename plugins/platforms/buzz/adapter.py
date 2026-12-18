@@ -68,6 +68,7 @@ from gateway.platforms.base import (
 from gateway.platforms.helpers import cancel_task
 from gateway.platforms.event import MessageEvent, MessageType
 from gateway.config import Platform
+from plugins.platforms.buzz import channel_context as _chan_ctx
 from plugins.platforms.buzz.buzz_cursors import _SEEN_CAP, BuzzCursorMixin
 
 
@@ -1496,6 +1497,8 @@ class BuzzAdapter(BuzzCursorMixin, BasePlatformAdapter):
             # Mixed kinds use document semantics so an audio member is not mistaken for a voice note (STT).
             kinds = {attachment.kind for attachment in attachments}
             message_type = _ATTACHMENT_KIND_TYPES.get(next(iter(kinds)), MessageType.DOCUMENT) if len(kinds) == 1 else MessageType.DOCUMENT
+        channel_context = await self._channel_context_block(state, event_id, created_at, dispatch_text, thread_id)
+        _chan_ctx.mark_dispatched(state, event_id)
         await self._dispatch_message(
             text=dispatch_text, chat_id=channel_id, chat_type=chat_type, user_id=pubkey,
             user_name=await self._resolve_user_name(pubkey), message_id=event_id,
@@ -1503,7 +1506,20 @@ class BuzzAdapter(BuzzCursorMixin, BasePlatformAdapter):
             reply_to_text=reply_meta[1] if reply_meta else None, reply_to_author_id=reply_meta[0] if reply_meta else None,
             reply_to_is_own_message=reply_to_is_own, media_urls=[attachment.path for attachment in attachments],
             media_types=[attachment.media_type for attachment in attachments], message_type=message_type, raw_message=event,
+            channel_context=channel_context,
         )
+
+    async def _channel_context_block(
+        self, state: dict, event_id: str, created_at: int, text: str, thread_id: Optional[str],
+    ) -> Optional[str]:
+        """Recent top-level posts for a top-level message likely to refer to them (see ``channel_context``)."""
+        if thread_id is not None or not _chan_ctx.should_attach(state, text, self._self_pubkey, created_at):
+            return None
+        posts = _chan_ctx.select_posts(
+            state, event_id, created_at,
+            lambda pk: pk == self._self_pubkey or not self._allowed_pubkeys or pk in self._allowed_pubkeys)
+        return _chan_ctx.format_block(
+            [("assistant" if p.pubkey == self._self_pubkey else await self._resolve_user_name(p.pubkey), p.content) for p in posts])
 
     # ── DM classification: DMs leak in via ``channels list`` as "group"; a real channel's p-tag is only addressing ──
 
@@ -1641,7 +1657,11 @@ class BuzzAdapter(BuzzCursorMixin, BasePlatformAdapter):
         content = event.get("content")
         if event_id:
             snippet = content[:_EVENT_META_CONTENT_CAP] if isinstance(content, str) else ""
-            self._store_event_meta(state, event_id, str(event.get("pubkey") or "").lower(), snippet)
+            pubkey = str(event.get("pubkey") or "").lower()
+            self._store_event_meta(state, event_id, pubkey, snippet)
+            if (snippet and event.get("created_at") and int(event.get("kind") or 0) in _DISPATCH_KINDS
+                    and self._extract_thread_root(event) is None):
+                _chan_ctx.record_post(state, event_id, pubkey, int(event["created_at"]), snippet)
 
     def _remember_event_meta(self, channel_id: str, event_id: str, pubkey: str, content: str) -> None:
         state = self._channel_state.get(channel_id)
@@ -1723,6 +1743,7 @@ class BuzzAdapter(BuzzCursorMixin, BasePlatformAdapter):
         reply_to_author_id: Optional[str] = None, reply_to_is_own_message: bool = False,
         media_urls: Optional[list[str]] = None, media_types: Optional[list[str]] = None,
         message_type: MessageType = MessageType.TEXT, raw_message: Any = None,
+        channel_context: Optional[str] = None,
     ) -> None:
         """Build a MessageEvent and hand it to the base class handler."""
         if not self._message_handler:
@@ -1751,6 +1772,7 @@ class BuzzAdapter(BuzzCursorMixin, BasePlatformAdapter):
             timestamp=datetime.fromtimestamp(created_at) if created_at else datetime.now(),
             reply_to_message_id=reply_to_message_id, reply_to_text=reply_to_text,
             reply_to_author_id=reply_to_author_id, reply_to_is_own_message=reply_to_is_own_message,
+            channel_context=channel_context,
         )
         await self.handle_message(event)
         # "Seen" reaction: signals the message was received and is being processed.

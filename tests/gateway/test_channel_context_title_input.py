@@ -117,6 +117,8 @@ CASES = {
     "text": lambda: dict(text="Why does my connection pool exhaust?"),
     "image_only": lambda: dict(text="", media=("pic.png", "image/png")),
     "voice_only": lambda: dict(text="", media=("note.ogg", "audio/ogg")),
+    "image_only_shared_thread": lambda: dict(text="", media=("pic.png", "image/png"), source=_shared_thread()),
+    "voice_only_shared_thread": lambda: dict(text="", media=("note.ogg", "audio/ogg"), source=_shared_thread()),
     "bare_mention_shared_thread": lambda: dict(text="", source=_shared_thread()),
     "backfill_and_nothing_else": lambda: dict(text=""),
     "bare_mention_group_shared_channel": lambda: dict(
@@ -137,9 +139,9 @@ async def test_backfill_never_reaches_the_title_input(tmp_path, monkeypatch, cas
     plain = await _title_inputs(tmp_path / "a", monkeypatch, channel_context=None, **CASES[case]())
     with_backfill = await _title_inputs(tmp_path / "b", monkeypatch, channel_context=BACKFILL, **CASES[case]())
     assert with_backfill == plain
-    assert all("invoice" not in text for text in with_backfill)
+    assert all("invoice" not in text and "[Example]" not in text for text in with_backfill)
     for case_name, content in (("image_only", "bicycle"), ("voice_only", "release notes")):
-        if case == case_name:
+        if case.startswith(case_name):
             assert any(content in text for text in with_backfill)
 
 
